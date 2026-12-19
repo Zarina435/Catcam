@@ -9,7 +9,7 @@ MEME_FILES = {
     "muehehe": "muehehe.jpg",
     "devastated": "devastated.jpg",
     "crash_out": "crash-out.png",
-    "dance": "pokercat.jpg",
+    "dance": "dance.gif",
     "punch": "punch.jpg",
     "rockstar": "rockstar.jpg",
     "shhh": "shhh.jpg",
@@ -28,6 +28,17 @@ def _distance(first, second):
         first.x - second.x,
         first.y - second.y,
         getattr(first, "z", 0.0) - getattr(second, "z", 0.0),
+    )
+
+
+def _image_distance(first, second):
+    return _image_distance_xy(first.x, first.y, second.x, second.y)
+
+
+def _image_distance_xy(first_x, first_y, second_x, second_y):
+    return hypot(
+        (first_x - second_x) * FRAME_ASPECT_RATIO,
+        first_y - second_y,
     )
 
 
@@ -76,20 +87,24 @@ def _finger_angles(hand, joints):
 
 def _finger_is_extended(hand, joints):
     pip_angle, dip_angle = _finger_angles(hand, joints)
-    return pip_angle >= 145 and dip_angle >= 125
+    return pip_angle >= 130 and dip_angle >= 115
 
 
 def _finger_is_curled(hand, joints):
     pip_angle, dip_angle = _finger_angles(hand, joints)
-    return pip_angle < 145 or dip_angle < 125
+    return pip_angle < 130 or dip_angle < 115
 
 
 def _index_is_raised(hand):
     index_mcp, _, _, index_tip = FINGER_JOINTS[0]
     return (
-        _finger_is_extended(hand, FINGER_JOINTS[0])
+        _index_is_extended(hand)
         and hand[index_tip].y < hand[index_mcp].y - 0.015
     )
+
+
+def _index_is_extended(hand):
+    return _finger_is_extended(hand, FINGER_JOINTS[0])
 
 
 def _is_fist(hand):
@@ -102,6 +117,21 @@ def _is_fist(hand):
     )
     return (
         curled_fingers >= 3
+        and not _index_is_raised(hand)
+        and not thumb_and_pinky_extended
+    )
+
+
+def _is_crash_out_fist(hand):
+    curled_fingers = sum(
+        _finger_is_curled(hand, joints) for joints in FINGER_JOINTS
+    )
+    thumb_and_pinky_extended = (
+        _hand_is_extended(hand, 4, 3)
+        and _hand_is_extended(hand, 20, 18)
+    )
+    return (
+        curled_fingers >= 2
         and not _index_is_raised(hand)
         and not thumb_and_pinky_extended
     )
@@ -144,7 +174,9 @@ def _face_data(face, pose):
         ears = [point for point in (pose[7], pose[8]) if _visible(point)]
         width = abs(ears[0].x - ears[1].x) * 1.6 if len(ears) == 2 else 0.16
         center = (nose.x, nose.y - width * 0.15)
-        return center, max(width, 0.10), width * 1.35, None, nose, None
+        eye_center = (nose.x, nose.y - width * 0.30) if len(ears) == 2 else None
+        mouth = (nose.x, nose.y + width * 0.22) if len(ears) == 2 else None
+        return center, max(width, 0.10), width * 1.35, eye_center, nose, mouth
 
     return None, 0.16, 0.22, None, None, None
 
@@ -171,6 +203,66 @@ def _hand_covers_face(hand, face_center, face_width, face_height):
     return (
         abs(palm_x - face_center[0]) < face_width * 0.62
         and abs(palm_y - face_center[1]) < max(face_height * 0.55, face_width * 0.45)
+    )
+
+
+def _hands_at_ears(hands, pose, face):
+    if len(hands) != 2:
+        return False
+
+    if pose and len(pose) > 8 and _visible(pose[7]) and _visible(pose[8]):
+        left_ear, right_ear = pose[7], pose[8]
+    elif face is not None and len(face) > 454:
+        left_ear, right_ear = face[234], face[454]
+    else:
+        return False
+
+    if not _visible(left_ear) or not _visible(right_ear):
+        return False
+
+    left_palm = _palm_center(hands[0])
+    right_palm = _palm_center(hands[1])
+    ear_span = _image_distance(left_ear, right_ear)
+    horizontal_threshold = ear_span * 0.75
+    vertical_threshold = ear_span * 0.45
+
+    def near_ear(palm, ear):
+        return (
+            abs(palm[1] - ear.y) < vertical_threshold
+            and _image_distance_xy(*palm, ear.x, ear.y) < horizontal_threshold
+        )
+
+    return (
+        near_ear(left_palm, left_ear)
+        and near_ear(right_palm, right_ear)
+    ) or (
+        near_ear(left_palm, right_ear)
+        and near_ear(right_palm, left_ear)
+    )
+
+
+def _hands_fisted_beside_mouth(hands, mouth, face_width):
+    if mouth is None or len(hands) != 2:
+        return False
+    if not all(_is_crash_out_fist(hand) for hand in hands):
+        return False
+
+    palm_centers = [_palm_center(hand) for hand in hands]
+
+    def beside_mouth(left, right):
+        left_offset = mouth[0] - left[0]
+        right_offset = right[0] - mouth[0]
+        return (
+            face_width * 0.16 < left_offset < face_width * 1.25
+            and face_width * 0.16 < right_offset < face_width * 1.25
+            and abs(left[1] - mouth[1]) < face_width * 0.34
+            and abs(right[1] - mouth[1]) < face_width * 0.34
+            and _image_distance_xy(*left, mouth[0], mouth[1]) < face_width * 1.25
+            and _image_distance_xy(*right, mouth[0], mouth[1]) < face_width * 1.25
+        )
+
+    return beside_mouth(*palm_centers) or beside_mouth(
+        palm_centers[1], palm_centers[0]
     )
 
 
@@ -217,35 +309,44 @@ def classify_gesture(pose, face, hands, blendshapes):
     fists = [hand for hand in hands if _is_fist(hand)]
     open_palms = [hand for hand in hands if _is_open_palm(hand)]
 
-    if len(hands) == 2 and all(_index_is_raised(hand) for hand in hands):
-        fingertip_gap = _distance(hands[0][8], hands[1][8])
-        mcp_gap = _distance(hands[0][5], hands[1][5])
-        if fingertip_gap < max(0.04, mcp_gap * 0.35):
+    if len(hands) == 2 and all(_index_is_extended(hand) for hand in hands):
+        fingertip_gap = _image_distance(hands[0][8], hands[1][8])
+        fingertip_midpoint = (
+            (hands[0][8].x + hands[1][8].x) / 2,
+            (hands[0][8].y + hands[1][8].y) / 2,
+        )
+        touching_mouth = (
+            mouth is not None
+            and _image_distance_xy(
+                *fingertip_midpoint,
+                mouth[0],
+                mouth[1],
+            )
+            < face_width * 0.85
+        )
+        if fingertip_gap < face_width * 0.32 and touching_mouth:
             return "muehehe"
 
-    if (
-        len(fists) == 2
-        and _hand_near_face(fists[0], face_center, face_width, 1.35)
-        and _hand_near_face(fists[1], face_center, face_width, 1.35)
-    ):
+    if _hands_fisted_beside_mouth(hands, mouth, face_width):
         return "crash_out"
-
-    if mouth is not None and any(
-        _is_index_up(hand)
-        and hypot(hand[8].x - mouth[0], hand[8].y - mouth[1]) < face_width * 0.22
-        for hand in hands
-    ):
-        return "shhh"
-
-    if len(hands) == 2 and pose and len(pose) > 16 and _visible(pose[0]):
-        wrists = (hands[0][0], hands[1][0])
-        if all(wrist.y < pose[0].y - 0.035 for wrist in wrists):
-            return "devastated"
 
     if len(open_palms) == 2:
         wrist_heights = (open_palms[0][0].y, open_palms[1][0].y)
         if abs(wrist_heights[0] - wrist_heights[1]) >= 0.20:
             return "dance"
+
+    if mouth is not None and any(
+        _index_is_extended(hand)
+        and _image_distance_xy(
+            hand[8].x,
+            hand[8].y,
+            mouth[0],
+            mouth[1],
+        )
+        < face_width * 0.48
+        for hand in hands
+    ):
+        return "shhh"
 
     for hand in hands:
         thumb_extended = _hand_is_extended(hand, 4, 3)
@@ -256,6 +357,9 @@ def classify_gesture(pose, face, hands, blendshapes):
         ) >= 2
         if thumb_extended and pinky_extended and curled_middle:
             return "rockstar"
+
+    if _hands_at_ears(hands, pose, face):
+        return "devastated"
 
     for hand in hands:
         if _is_index_up(hand) and not _hand_near_face(hand, face_center, face_width, 0.55):
@@ -270,7 +374,8 @@ def classify_gesture(pose, face, hands, blendshapes):
     if len(fists) == 1:
         return "punch"
 
-    for hand in open_palms:
+    if len(hands) == 1 and open_palms:
+        hand = open_palms[0]
         palm_x, palm_y = _palm_center(hand)
         away_from_face = (
             face_center is not None

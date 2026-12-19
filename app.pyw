@@ -59,6 +59,7 @@ class CatCam:
         self.meme_photo = None
         self.meme_frames = {}
         self.current_meme = "poker"
+        self.detected_meme = "poker"
         self.candidate_meme = None
         self.candidate_since = 0.0
         self.last_meme_render = None
@@ -241,7 +242,11 @@ class CatCam:
             meme = self.meme_queue.get_nowait()
         except Empty:
             return
+        self.detected_meme = meme
         self.update_meme_selection(meme)
+        self.root.title(
+            f"CatCam | detected: {self.detected_meme} | displayed: {self.current_meme}"
+        )
 
     def update_meme_selection(self, meme):
         now = time.monotonic()

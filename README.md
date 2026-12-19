@@ -44,25 +44,25 @@ The rules are checked in order. If no rule matches, CatCam shows `pokercat.jpg`.
 | Side eye, left or right | Nose is horizontally displaced from the eye midpoint | `left-side-eye.jpg` or `right-side-eye.jpg` |
 | Judgy cat | No hand is detected and the pose landmarks indicate a lowered head | `judgy.jpg` |
 | Laugh and point | The `jawOpen` blendshape is above a threshold and at least one hand is detected | `laugh-and-point.gif` |
-| Muehehe | Both index fingers are extended and raised, with their tips close together; the other fingers may be open or curled | `muehehe.jpg` |
-| Devastated cat | Both hands are above the pose nose landmark | `devastated.jpg` |
-| Crash out cat | Two hands with curled fingers, but without a raised index or shaka shape, are close to the face | `crash-out.png` |
-| Dance | Two open palms have different vertical positions | `pokercat.jpg` (temporary fallback) |
+| Muehehe | Both index fingers are extended, with their tips touching near the mouth; the other fingers may be open or curled | `muehehe.jpg` |
+| Devastated cat | Two hands are detected on opposite sides of the face at ear height | `devastated.jpg` |
+| Crash out cat | Two hands with at least two curled fingers each are beside the mouth | `crash-out.png` |
+| Dance | Two open palms have different vertical positions | `dance.gif` |
 | Punch | Exactly one detected hand is classified as a fist | `punch.jpg` |
 | Rockstar | Thumb and pinky are extended while other fingers are curled | `rockstar.jpg` |
-| Shhh | An index fingertip is close to the mouth landmarks | `shhh.jpg` |
+| Shhh | An extended index fingertip touches the mouth area, regardless of finger direction | `shhh.jpg` |
 | One finger up | An index finger is raised away from the face | `actually.jpg` |
 | Kidnap cat | An open palm is close to the face | `kidnap.png` |
-| No monies | An open palm is away from the face or closer to the camera than the nose | `no-money.jpg` |
+| No monies | A single open palm is away from the face or closer to the camera than the nose | `no-money.jpg` |
 | No matching gesture | Default result | `pokercat.jpg` |
-
-There is currently no dance-cat image in `images/`, so the dance rule uses the requested `pokercat.jpg` fallback.
 
 ## Why gesture detection can be imperfect
 
 Gesture selection is based on fixed landmark-distance, finger-joint angle, and position thresholds, not a gesture-trained classifier. Specific hand shapes such as two touching index fingers and two fists near the face are checked before more general face or hand rules. Detection can still vary with camera angle, lighting, distance, occlusion, hand orientation, and how clearly a landmark is visible. For example, side-eye is approximated from nose displacement, and a lowered head is inferred from pose landmarks.
 
 The webcam is requested at 640 × 480. Keep your face and hands visible and well lit, and hold a gesture briefly. If a gesture is misclassified, its threshold or rule order in `gesture_classifier.py` may need tuning for the camera and gesture.
+
+The window title shows the gesture currently detected and the meme being displayed. Use it to tell whether a gesture was not recognized or was recognized but did not change the image.
 
 ## Privacy
 

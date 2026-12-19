@@ -22,6 +22,8 @@ def make_face(yaw=0.0):
     landmarks = [Landmark(0.5, 0.45) for _ in range(468)]
     landmarks[33] = Landmark(0.42, 0.42)
     landmarks[263] = Landmark(0.58, 0.42)
+    landmarks[234] = Landmark(0.41, 0.46)
+    landmarks[454] = Landmark(0.59, 0.46)
     landmarks[1] = Landmark(0.5 + yaw, 0.47)
     landmarks[13] = Landmark(0.5, 0.52)
     landmarks[14] = Landmark(0.5, 0.53)
@@ -30,11 +32,15 @@ def make_face(yaw=0.0):
     return landmarks
 
 
+def point_index_at(hand, points):
+    hand[5:9] = [Landmark(x, y) for x, y in points]
+
+
 def make_pose(nose_y=0.25):
     landmarks = [Landmark(0.5, 0.5) for _ in range(33)]
     landmarks[0] = Landmark(0.5, nose_y)
-    landmarks[7] = Landmark(0.45, 0.27)
-    landmarks[8] = Landmark(0.55, 0.27)
+    landmarks[7] = Landmark(0.41, 0.46)
+    landmarks[8] = Landmark(0.59, 0.46)
     landmarks[11] = Landmark(0.44, 0.4)
     landmarks[12] = Landmark(0.56, 0.4)
     landmarks[15] = Landmark(0.44, 0.4)
@@ -78,11 +84,20 @@ class GestureClassifierTests(unittest.TestCase):
     def test_gesture_landmark_examples(self):
         face = make_face()
         shhh_hand = make_hand(0.5, 0.78, "index")
-        shhh_hand[8] = Landmark(0.5, 0.52)
+        point_index_at(
+            shhh_hand,
+            ((0.66, 0.525), (0.60, 0.525), (0.55, 0.525), (0.51, 0.525)),
+        )
         left_index = make_hand(0.49, 0.7, "index")
         right_index = make_hand(0.51, 0.7, "index")
-        left_index[8] = Landmark(0.49, 0.35)
-        right_index[8] = Landmark(0.51, 0.35)
+        point_index_at(
+            left_index,
+            ((0.42, 0.70), (0.45, 0.61), (0.47, 0.56), (0.49, 0.525)),
+        )
+        point_index_at(
+            right_index,
+            ((0.58, 0.70), (0.55, 0.61), (0.53, 0.56), (0.51, 0.525)),
+        )
 
         cases = (
             ("poker", None, None, (), None),
@@ -96,8 +111,8 @@ class GestureClassifierTests(unittest.TestCase):
             ),
             ("shhh", make_pose(), face, (shhh_hand,), None),
             ("muehehe", make_pose(), face, (left_index, right_index), None),
-            ("devastated", make_pose(0.45), face, (make_hand(0.4, 0.1), make_hand(0.6, 0.1)), None),
-            ("crash_out", make_pose(), face, (make_hand(0.42, 0.42, "fist"), make_hand(0.58, 0.42, "fist")), None),
+            ("devastated", make_pose(), face, (make_hand(0.39, 0.50), make_hand(0.58, 0.50)), None),
+            ("crash_out", make_pose(), face, (make_hand(0.42, 0.565, "fist"), make_hand(0.58, 0.565, "fist")), None),
             ("dance", make_pose(), face, (make_hand(0.4, 0.15), make_hand(0.6, 0.75)), None),
             ("rockstar", make_pose(), face, (make_hand(0.8, 0.7, "shaka"),), None),
             ("one_finger", make_pose(), face, (make_hand(0.9, 0.7, "index"),), None),
@@ -114,47 +129,98 @@ class GestureClassifierTests(unittest.TestCase):
                     expected,
                 )
 
-    def test_dance_uses_the_selected_fallback_image(self):
-        self.assertEqual(MEME_FILES["dance"], "pokercat.jpg")
+    def test_dance_uses_the_local_dance_gif(self):
+        self.assertEqual(MEME_FILES["dance"], "dance.gif")
 
     def test_muehehe_takes_priority_when_fingertips_touch_near_lips(self):
         face = make_face()
         left_index = make_hand(0.49, 0.7, "index")
         right_index = make_hand(0.51, 0.7, "index")
-        left_index[5:9] = [
-            Landmark(0.42, 0.7),
-            Landmark(0.45, 0.61),
-            Landmark(0.47, 0.56),
-            Landmark(0.49, 0.52),
-        ]
-        right_index[5:9] = [
-            Landmark(0.58, 0.7),
-            Landmark(0.55, 0.61),
-            Landmark(0.53, 0.56),
-            Landmark(0.51, 0.52),
-        ]
+        point_index_at(
+            left_index,
+            ((0.42, 0.70), (0.45, 0.61), (0.47, 0.56), (0.49, 0.52)),
+        )
+        point_index_at(
+            right_index,
+            ((0.58, 0.70), (0.55, 0.61), (0.53, 0.56), (0.51, 0.52)),
+        )
 
         self.assertEqual(
             classify_gesture(make_pose(), face, (left_index, right_index), None),
             "muehehe",
         )
 
+    def test_muehehe_detects_index_fingers_angled_towards_each_other(self):
+        left_hand = make_hand(0.38, 0.7, "fist")
+        right_hand = make_hand(0.62, 0.7, "fist")
+        point_index_at(
+            left_hand,
+            ((0.36, 0.68), (0.41, 0.62), (0.46, 0.56), (0.49, 0.525)),
+        )
+        point_index_at(
+            right_hand,
+            ((0.64, 0.68), (0.59, 0.62), (0.54, 0.56), (0.51, 0.525)),
+        )
+
+        self.assertEqual(
+            classify_gesture(make_pose(), make_face(), (left_hand, right_hand), None),
+            "muehehe",
+        )
+
+    def test_shhh_detects_an_index_touching_the_mouth_without_pointing_up(self):
+        hand = make_hand(0.65, 0.65, "fist")
+        point_index_at(
+            hand,
+            ((0.67, 0.525), (0.61, 0.525), (0.56, 0.525), (0.51, 0.525)),
+        )
+
+        self.assertEqual(
+            classify_gesture(make_pose(), make_face(), (hand,), None),
+            "shhh",
+        )
+
+    def test_devastated_detects_one_hand_at_each_ear(self):
+        left_hand = make_hand(0.39, 0.50, "open")
+        right_hand = make_hand(0.58, 0.50, "open")
+
+        self.assertEqual(
+            classify_gesture(
+                make_pose(),
+                make_face(),
+                (left_hand, right_hand),
+                None,
+            ),
+            "devastated",
+        )
+
+    def test_devastated_detects_two_fists_at_the_ears(self):
+        fists = (make_hand(0.39, 0.50, "fist"), make_hand(0.58, 0.50, "fist"))
+
+        self.assertEqual(
+            classify_gesture(make_pose(), make_face(), fists, None),
+            "devastated",
+        )
+
+    def test_crash_out_requires_fists_at_mouth_height(self):
+        fists = (make_hand(0.42, 0.565, "fist"), make_hand(0.58, 0.565, "fist"))
+
+        self.assertEqual(
+            classify_gesture(make_pose(), make_face(), fists, None),
+            "crash_out",
+        )
+
     def test_muehehe_does_not_require_other_fingers_to_be_curled(self):
         face = make_face()
         left_hand = make_hand(0.42, 0.7, "open")
         right_hand = make_hand(0.58, 0.7, "open")
-        left_hand[5:9] = [
-            Landmark(0.38, 0.68),
-            Landmark(0.42, 0.60),
-            Landmark(0.46, 0.55),
-            Landmark(0.49, 0.52),
-        ]
-        right_hand[5:9] = [
-            Landmark(0.62, 0.68),
-            Landmark(0.58, 0.60),
-            Landmark(0.54, 0.55),
-            Landmark(0.51, 0.52),
-        ]
+        point_index_at(
+            left_hand,
+            ((0.38, 0.68), (0.42, 0.60), (0.46, 0.55), (0.49, 0.52)),
+        )
+        point_index_at(
+            right_hand,
+            ((0.62, 0.68), (0.58, 0.60), (0.54, 0.55), (0.51, 0.52)),
+        )
 
         self.assertEqual(
             classify_gesture(make_pose(), face, (left_hand, right_hand), None),
@@ -173,11 +239,60 @@ class GestureClassifierTests(unittest.TestCase):
         )
 
     def test_crash_out_detects_two_curled_fists_near_the_face(self):
-        fists = (make_hand(0.42, 0.42, "fist"), make_hand(0.58, 0.42, "fist"))
+        fists = (make_hand(0.42, 0.565, "fist"), make_hand(0.58, 0.565, "fist"))
 
         self.assertEqual(
             classify_gesture(make_pose(), make_face(), fists, None),
             "crash_out",
+        )
+
+    def test_crash_out_accepts_partially_detected_fists_beside_the_mouth(self):
+        left_hand = make_hand(0.42, 0.565, "fist")
+        right_hand = make_hand(0.58, 0.565, "fist")
+        for hand, x in ((left_hand, 0.42), (right_hand, 0.58)):
+            hand[13:17] = [
+                Landmark(x + 0.03, 0.56),
+                Landmark(x + 0.03, 0.50),
+                Landmark(x + 0.03, 0.44),
+                Landmark(x + 0.03, 0.38),
+            ]
+        left_hand[17:21] = [
+            Landmark(0.49, 0.56),
+            Landmark(0.49, 0.50),
+            Landmark(0.49, 0.44),
+            Landmark(0.49, 0.38),
+        ]
+        right_hand[17:21] = [
+            Landmark(0.69, 0.56),
+            Landmark(0.69, 0.52),
+            Landmark(0.69, 0.48),
+            Landmark(0.69, 0.44),
+        ]
+
+        self.assertEqual(
+            classify_gesture(
+                make_pose(),
+                make_face(),
+                (left_hand, right_hand),
+                None,
+            ),
+            "crash_out",
+        )
+
+    def test_crash_out_uses_pose_landmarks_when_face_landmarks_are_missing(self):
+        fists = (make_hand(0.42, 0.52, "fist"), make_hand(0.58, 0.52, "fist"))
+
+        self.assertEqual(
+            classify_gesture(make_pose(nose_y=0.46), None, fists, None),
+            "crash_out",
+        )
+
+    def test_no_money_does_not_match_two_open_palms(self):
+        hands = (make_hand(0.2, 0.7, "open"), make_hand(0.8, 0.7, "open"))
+
+        self.assertEqual(
+            classify_gesture(make_pose(), make_face(), hands, None),
+            "poker",
         )
 
     def test_two_shaka_hands_near_the_face_are_not_crash_out(self):
